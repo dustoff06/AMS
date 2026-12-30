@@ -1,187 +1,90 @@
-# APS / MAPS / AMS
-### Adaptive Polynomial Surrogates · Adaptive Method Selection
+# AMS: Selecting Coordinate Systems for Interpretable Polynomial Surrogates
 
-> **Interpretable machine learning that chooses its own coordinate system.**  
-> AMS automatically selects between additive and multiplicative polynomial surrogates, then evaluates coefficient recovery against ground truth from the generator.
+Code and results for Fulton, Sharma, and Tomic, *Selecting Coordinate Systems for Interpretable Polynomial Surrogates*, Machine Learning with Applications (MLWA-D-26-01388, under revision).
 
----
+Adaptive Method Selection (AMS) chooses the response scale before interpreting a polynomial model. It fits the same sparse polynomial to the response and to its logarithm, using the same predictors, candidate terms, and folds, and selects between the two by cross-validated AICc computed on the original scale. The selected model gives signed term coefficients, from which marginal effects or semi-elasticities follow by differentiation.
 
-## What This Is
-
-| Component | Full Name | Role |
-|-----------|-----------|------|
-| **APS** | Additive Polynomial Surrogate | Models `dy/dx` at x̄ in original space |
-| **MAPS** | Multiplicative Adaptive Polynomial Surrogate | Models `d log(y)/dx` at x̄ in log space |
-| **AMS** | Adaptive Method Selector | Chooses between APS and MAPS based on CV-AICc |
-
-The pipeline generates synthetic data from known DGP parameters, fits both surrogate families, selects the better one, and evaluates *truth-aligned marginal recovery* — not just predictive R².
-
-GPU-aware throughout (CuPy / RAPIDS), CPU-safe fallback (NumPy / scikit-learn).
+| Component | Name | Response scale |
+|-----------|------|----------------|
+| **APS** | Additive polynomial surrogate | $y$ |
+| **MAPS** | Multiplicative additive polynomial surrogate | $\ln[(y+s)/c]$ |
+| **AMS** | Adaptive Method Selection | Chooses APS or MAPS |
 
 ---
 
 ## Repository Contents
 
 ```
-APS_MPS_AMS_FINAL_CLEAN_Feb_23_26_Working.ipynb   Main research notebook
-apx.tex                                            Paper appendix
-requirements.txt                                   Python environment snapshot
+APS_MPS_AMS_REVISION_MATCHED_final.ipynb   Research notebook, posted with the outputs of the run that produced the paper
+revision_matched/                          Result files (CSV) behind every table in the revised manuscript
+requirements.txt                           Python environment snapshot
 ```
+
+The notebook has two parts. Cells from "Libraries" through "Data Set Ablations" contain the original analysis; they define the data generators and the out-of-class functions that the revision reuses, and their result tables are superseded. Cells from "REVISION ANALYSES" onward (V0 to V11) produce every result in the revised manuscript.
+
+| Cell | Analysis |
+|------|----------|
+| V0, V0b | Setup, selection engine, generator helpers, UCI download cache |
+| V1 | Verification of the engine against the original MAPS implementation |
+| V2 | 288 synthetic experiments: geometry selection, criteria, shift, smearing, polynomial baselines, effect recovery |
+| V3 | Black-box baselines (RF, MLP, GB, EBM) on identical data and splits |
+| V4 | Robustness: correlation, noise, outliers, sample size, extrapolation, hard cases for greedy selection |
+| V5 | Dimensional stress test and term budgets |
+| V6 | Seven benchmark datasets over 10 splits, budgets, surrogate fidelity |
+| V7 | Selection stability (500 bootstrap repetitions of the full procedure) |
+| V8 | Time and memory |
+| V9 | Mincer wage application |
+| V10 | Functions outside the polynomial class |
+| V11 | Interaction recovery |
 
 ---
 
-## Installation
+## Method
 
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -U pip
-pip install -r requirements.txt
-```
+Predictors are standardized. Within each scale, forward selection adds the candidate term (powers up to degree $d_{\max}$ and products of two predictors) that most increases three-fold cross-validated $R^2$, until the improvement falls below a tolerance or the model reaches the term budget. Each fit uses a small stabilizing ridge penalty. AMS then compares APS and MAPS by AICc computed from original-scale residuals on held-out folds and selects MAPS if it improves on APS by more than $\Delta$.
 
-### GPU Acceleration (optional)
+Settings used in the paper: $d_{\max}=3$, term budget $\min(8,\lfloor n/20\rfloor)$, tolerance $10^{-4}$, ridge penalty $0.01$, three inner and three outer folds, $\Delta=2$.
 
-Install CUDA-compatible versions of any subset:
+---
 
-```bash
-pip install cupy-cuda12x          # CuPy — primary GPU backend
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-# RAPIDS: see https://rapids.ai/start.html
-```
+## Results in Brief
 
-The notebook detects available libraries at runtime and falls back to CPU automatically.
+- Correct geometry in 95.3% of 192 additive and multiplicative synthetic experiments.
+- Mean cosine similarity between true and fitted effects of 0.990 at the predictor means and 0.93 to 0.98 across the input domain.
+- Within 0.02 $R^2$ of the best of four black-box baselines in 46.9% of synthetic experiments.
+- Within 0.025 $R^2$ of the best baseline on three of six benchmark datasets and 0.20 to 0.27 below it on three.
+- Failure cases: extreme outliers on the original scale, 100 observations, and new patients in the Parkinson's data.
+
+See the manuscript for the full results and limitations.
 
 ---
 
 ## Running the Notebook
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -U pip
+pip install -r requirements.txt
 jupyter lab
 ```
 
-Open the main notebook and run cells top to bottom. The full workflow is:
+The notebook requires an NVIDIA GPU with CuPy (`pip install cupy-cuda12x`). Set `BASE_DIR` in V0 to the folder containing the original results CSVs. Set `QUICK = True` for a short trial run, which writes to a separate folder. Long cells checkpoint to CSV and skip completed work.
 
-1. Utility functions and GPU bridging helpers
-2. APS implementation
-3. MAPS implementation
-4. AMS selector logic (CV-AICc decision rule)
-5. Evaluation metrics (R², AII, cosine similarity, thresholded sign accuracy)
-6. Baseline models (Random Forest, Neural Network)
-7. Benchmark experiments (288 configurations)
-8. Stress tests (dimensional scaling, noise sensitivity)
-9. Aggregation and LaTeX table output
-
----
-
-## Method Overview
-
-### APS — Additive Surrogate
-
-Fits a polynomial in original space. The interpretability target is the true local marginal:
-
-```
-dy/dx  evaluated at x̄
-```
-
-Suitable when the DGP is additive.
-
-### MAPS — Multiplicative Surrogate
-
-Fits a polynomial in log space. The interpretability target is:
-
-```
-d log(y)/dx  evaluated at x̄
-```
-
-Suitable for multiplicative or mixed DGPs (Cobb-Douglas, power-law interactions).
-
-### AMS — Adaptive Method Selector
-
-Evaluates both candidates via 3-fold cross-validation using AICc scored on the **original y scale** (so APS and MAPS are directly comparable). Selects MAPS only when its AICc is meaningfully lower (ΔAICc ≥ 2).
-
----
-
-## Truth Alignment
-
-The synthetic generator stores exact DGP parameters in:
-
-```python
-feature_info["true_params"]
-```
-
-The helper function computes true local marginal effects at the sample mean:
-
-```python
-true_local_marginals_from_feature_info(
-    feature_info,
-    X_train,
-    return_space="auto"   # "original" for APS, "log" for MAPS
-)
-```
-
-This enables honest coefficient-recovery evaluation — the model's estimated marginals are compared against analytically derived ground truth, not a proxy.
-
----
-
-## Key Metrics
-
-| Metric | What It Measures |
-|--------|-----------------|
-| R² | Predictive accuracy vs. RF and NN baselines |
-| Gap | AMS R² minus best black-box R² |
-| Cosine similarity | Direction agreement between β̂ and β★ |
-| Sign\* | Thresholded sign accuracy (ignores near-zero true effects) |
-| Spearman | Rank agreement on absolute effect magnitudes |
-| **AII** | `√(max(0,cos) × mean(Sign*, Spearman))` — composite interpretability index |
-
----
-
-## Reproducing Results
-
-Running all experiment blocks reproduces the 288-configuration benchmark used in the paper. Key results:
-
-- **93.75%** champion success rate across configurations
-- **96.5%** method selection accuracy
-- Mean R² of **0.891** for AMS vs. **0.777** for black-box baselines
-
-The dimensional stress test (cell 56) extends this to p ∈ {5, 10, 20, 40, 80} with k=4 active predictors.
-
----
-
-## Planned API
-
-A natural extension of this work is a served AMS model. Suggested endpoints:
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/fit` | Train APS/MAPS candidates, store AMS model |
-| `POST` | `/predict` | Return predictions for new inputs |
-| `POST` | `/marginals` | Return local marginal effects at a reference point |
-| `GET` | `/health` | Service status |
-
-Model export/import and deterministic seeding are straightforward additions.
+The paper's results were produced with Python 3.12.3 and NumPy 2.2.6 on WSL2/Ubuntu (Intel i9-14900KF, 8 threads; NVIDIA RTX 5080). Seeds are fixed; GPU arithmetic can differ in the last decimal places, so results reproduce to about three decimal places.
 
 ---
 
 ## Citation
 
 ```bibtex
-@article{Fulton_2026_AMS,
-  title   = {Adaptive Method Selection with Additive and Multiplicative Polynomial Surrogates},
-  author  = {Fulton, Lawrence and collaborators},
-  year    = {2026},
-  note    = {Manuscript in preparation}
+@article{Fulton_AMS,
+  title   = {Selecting Coordinate Systems for Interpretable Polynomial Surrogates},
+  author  = {Fulton, Lawrence V. and Sharma, Arvind and Tomic, Aleksandar},
+  journal = {Machine Learning with Applications},
+  note    = {Under revision},
+  year    = {2027}
 }
 ```
 
----
-
-## Hardware Notes
-
-- Runs on CPU without modification
-- GPU acceleration engages automatically when CuPy/RAPIDS/PyTorch-CUDA are installed
-- Large experiments (288 configurations) benefit significantly from GPU memory; an RTX 5080 or equivalent is recommended
-
----
-
-*For questions, issues, or collaboration inquiries, open a GitHub issue.*
+For questions, open a GitHub issue.
