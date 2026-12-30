@@ -10,7 +10,7 @@
 
 | Component | Full Name | Role |
 |-----------|-----------|------|
-| **APS** | Additive Polynomial Surrogate | Models `dy/dx` at x̄ in original space |
+| **APS** | Adaptive Polynomial Surrogate | Models `dy/dx` at x̄ in original space |
 | **MAPS** | Multiplicative Adaptive Polynomial Surrogate | Models `d log(y)/dx` at x̄ in log space |
 | **AMS** | Adaptive Method Selector | Chooses between APS and MAPS based on CV-AICc |
 
